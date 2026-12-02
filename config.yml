@@ -5,5 +5,5 @@ default:
 
 connect_cloud:
   driver: SQLServer
-  log_level: DEBUG
+  log_level: INFO
   redirect: https://rilevazioniupipa-timbrature2.share.connect.posit.cloud

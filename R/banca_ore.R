@@ -27,6 +27,12 @@ banca_ore <- function(
     filter(year(clock_in_event_date_time) >= anno_inizio_banca_ore) |>
     filter_user(.user_id)
 
+  giorni_timbrature_aperte <- timbrature_utente |>
+    filter(is.na(clock_out_event_date_time)) |>
+    transmute(giorno = date(clock_in_event_date_time)) |>
+    distinct() |>
+    pull(giorno)
+
   timbrato <- timbrature_utente |>
     daily_summarise(
       clock_in_event_date_time,
@@ -53,7 +59,8 @@ banca_ore <- function(
           as.duration(activities_end_date_time - activities_start_date_time),
           as.duration(0)
         )
-    )
+    ) |>
+    filter(!giorno %in% giorni_timbrature_aperte)
 
   permessi <- permessi_tbl |>
     filter(year(end_date_time) >= anno_inizio_banca_ore) |>

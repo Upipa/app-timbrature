@@ -231,3 +231,59 @@ test_that("una timbratura aperta di oggi viene esclusa", {
 
   expect_equal(result, 0)
 })
+
+test_that("una timbratura aperta esclude anche il pianificato del giorno", {
+  utenti <<- make_utenti(banca_ore_iniziale = 0)
+  oggi <- as.character(today("Europe/Rome"))
+
+  timbratura_aperta <- make_timbrature(date = oggi) |>
+    mutate(clock_out_event_date_time = as.POSIXct(NA))
+
+  result <- banca_ore(
+    test_user_id,
+    timbratura_aperta,
+    make_pianificazione(
+      date = oggi,
+      start_time = "08:00:00",
+      end_time = "16:00:00"
+    ),
+    empty_pause(),
+    empty_permessi(),
+    empty_causali(),
+    empty_trasferte()
+  )
+
+  expect_equal(result, 0)
+})
+
+test_that("una timbratura aperta non esclude il lavorato già chiuso nello stesso giorno", {
+  utenti <<- make_utenti(banca_ore_iniziale = 0)
+  oggi <- as.character(today("Europe/Rome"))
+
+  timbrature_miste <- bind_rows(
+    make_timbrature(
+      date = oggi,
+      in_time = "07:00:00",
+      out_time = "08:00:00",
+      id = 1L
+    ),
+    make_timbrature(date = oggi, id = 2L) |>
+      mutate(clock_out_event_date_time = as.POSIXct(NA))
+  )
+
+  result <- banca_ore(
+    test_user_id,
+    timbrature_miste,
+    make_pianificazione(
+      date = oggi,
+      start_time = "08:00:00",
+      end_time = "16:00:00"
+    ),
+    empty_pause(),
+    empty_permessi(),
+    empty_causali(),
+    empty_trasferte()
+  )
+
+  expect_equal(result, 3600)
+})

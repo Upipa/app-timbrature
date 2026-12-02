@@ -34,14 +34,14 @@ turniPanelUI <- function(id) {
 #' Si occupa della logica server di filtraggio dei dati in base ai filtri selezionati dalla sidebar
 #'
 #' @param id id character del pannello turni da gestire
-#' @param dipendente nome cognome del dipendente su cui filtrare la visuale
+#' @param dipendente reactive con l'identificativo univoco del dipendente
 #' @param anno anno numerico su cui filtrare la visuale
 #' @param mese mese character abbreviato su cui filtrare i dati
-#' @param timbrature_poll reactivePoll della tabella timbrature
-#' @param pianificazione_poll reactivePoll della tabella pianificazione
-#' @param pause_poll reactivePoll della tabella pause
-#' @param permessi_poll reactivePoll della tabella permessi
-#' @param causali_poll reactivePoll della tabella causali
+#' @param timbrature_poll reactive con i dati della tabella timbrature
+#' @param pianificazione_poll reactive con i dati della tabella pianificazione
+#' @param pause_poll reactive con i dati della tabella pause
+#' @param permessi_poll reactive con i dati della tabella permessi
+#' @param causali_poll reactive con i dati della tabella causali
 
 turniPanelServer <- function(
   id,
@@ -58,16 +58,7 @@ turniPanelServer <- function(
     id,
     function(input, output, session) {
       timbrature_data <- reactive({
-        debug(
-          log,
-          str_glue(
-            "Filtri globali:
-                display_name == {dipendente()},
-                year(clock_in_event_date_time) == {anno()},
-                 month(clock_in_event_date_time) == {mese_numerico(mese())}"
-          )
-        )
-
+        req(dipendente(), anno(), mese())
         timbrature_poll() |>
           filter_user(dipendente()) |>
           filter(
@@ -109,8 +100,7 @@ turniPanelServer <- function(
         rownames = FALSE,
         fillContainer = TRUE,
         selection = "single"
-      ) |>
-        bindEvent(timbrature_data(), ignoreInit = TRUE)
+      )
 
       output$pause_table <- renderDT(
         {
@@ -143,12 +133,7 @@ turniPanelServer <- function(
       )
 
       output$pianificazione <- render_gt({
-        debug(
-          log,
-          str_glue(
-            "Estraggo la pianificazione di {dipendente()} per {mese()} {anno()}"
-          )
-        )
+        req(dipendente(), anno(), mese())
         pianificazione(
           anno(),
           mese(),
@@ -157,15 +142,7 @@ turniPanelServer <- function(
           permessi_poll(),
           causali_poll()
         )
-      }) |>
-        bindEvent(
-          anno(),
-          mese(),
-          dipendente(),
-          pianificazione_poll(),
-          permessi_poll(),
-          ignoreInit = TRUE
-        )
+      })
     }
   )
 }

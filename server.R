@@ -1,121 +1,132 @@
 server <- function(input, output, session) {
-    info(log, "Applicazione avviata")
-
     opts <- parseQueryString(isolate(session$clientData$url_search))
     if (is.null(opts$code)) {
         return()
     }
 
-    token <- get_azure_token(
-        resource,
-        tenant,
-        app,
-        password = pwd,
-        auth_type = "authorization_code",
-        authorize_args = list(redirect_uri = redirect),
-        version = 2,
-        use_cache = FALSE,
-        auth_code = opts$code
+    auth_result <- tryCatch(
+        {
+            if (!oauth_state_is_valid(session, opts$state)) {
+                stop("Stato OAuth non valido.", call. = FALSE)
+            }
+            token <- get_azure_token(
+                resource,
+                tenant,
+                app,
+                password = pwd,
+                auth_type = "authorization_code",
+                authorize_args = list(redirect_uri = redirect),
+                version = 2,
+                use_cache = FALSE,
+                auth_code = opts$code
+            )
+            list(user = authenticate_user(token))
+        },
+        error = function(e) list(error = e)
     )
 
-    user <- utenti |>
-        filter(
-            user_id == ms_graph$new(token = token)$get_user()$properties$id
+    updateQueryString("?", mode = "replace", session = session)
+
+    if (!is.null(auth_result$error)) {
+        error(
+            log,
+            str_glue(
+                "Autenticazione fallita: {conditionMessage(auth_result$error)}"
+            )
         )
+        showNotification(
+            conditionMessage(auth_result$error),
+            type = "error",
+            duration = NULL
+        )
+        if (
+            !grepl(
+                "non autorizzato",
+                conditionMessage(auth_result$error),
+                fixed = TRUE
+            )
+        ) {
+            session$reload()
+        }
+        return()
+    }
+
+    user <- auth_result$user
+    selected_user_id <- reactiveVal(user$user_id)
 
     output$ruolo <- reactive(user$ruolo)
     outputOptions(output, "ruolo", suspendWhenHidden = FALSE)
 
-    updateSelectInput(session, "dipendente", selected = user$display_name)
-
-    debug(
-        log,
-        str_glue(
-            "Fatto l'update del select input con id 'dipendente' aggiornando la selezione a {user$display_name}"
-        )
-    )
-
-    timbrature_poll <- poll(pool, "timbrature", refresh_time, session)
-    pianificazione_poll <- poll(pool, "pianificazione", refresh_time, session)
-    permessi_poll <- poll(pool, "permessi", refresh_time, session)
-    causali_poll <- poll(pool, "causali", refresh_time, session)
-
-    pause_poll <- reactivePoll(
-        refresh_time,
-        session,
-        checkFunc = function() {
-            tbl(pool, "timbrature") |>
-                summarise(
-                    last_modified_date_time = max(last_modified_date_time)
-                ) |>
-                collect()
-        },
-        valueFunc = function() {
-            tbl(pool, "pause") |>
-                collect()
+    output$dipendente_selector <- renderUI({
+        if (user$ruolo == "admin") {
+            selectInput(
+                "dipendente",
+                "Dipendente",
+                dipendente_choices,
+                selected = user$display_name
+            )
         }
-    )
+    })
 
-    trasferte_poll <- poll(
-        pool,
-        "trasferte",
-        refresh_time,
-        session,
-        check_col = id,
-        check_fn = sum
-    )
-    percorsi_poll <- poll(
-        pool,
-        "percorsi",
-        refresh_time,
-        session,
-        check_col = id,
-        check_fn = sum
-    )
+    observeEvent(input$dipendente, {
+        req(user$ruolo == "admin", input$dipendente)
+        selected <- utenti |>
+            filter(display_name == input$dipendente)
+        req(nrow(selected) == 1)
+        selected_user_id(selected$user_id)
+    })
+
+    banca_ore_utente <- reactive({
+        banca_ore(
+            selected_user_id(),
+            timbrature_source$data(),
+            pianificazione_source$data(),
+            pause_source$data(),
+            permessi_source$data(),
+            causali_source$data(),
+            trasferte_source$data()
+        )
+    }) |>
+        bindCache(
+            selected_user_id(),
+            timbrature_source$version(),
+            pianificazione_source$version(),
+            pause_source$version(),
+            permessi_source$version(),
+            causali_source$version(),
+            trasferte_source$version()
+        )
 
     output$banca_ore <- renderText({
         scales::number(
-            banca_ore(
-                input$dipendente,
-                timbrature_poll(),
-                pianificazione_poll(),
-                pause_poll(),
-                permessi_poll(),
-                causali_poll(),
-                trasferte_poll()
-            ),
+            banca_ore_utente(),
             scale_cut = scales::cut_time_scale()
         )
-    }) |>
-        bindEvent(
-            input$dipendente,
-            timbrature_poll(),
-            pianificazione_poll(),
-            pause_poll(),
-            permessi_poll(),
-            causali_poll(),
-            trasferte_poll(),
-            ignoreInit = TRUE
-        )
+    })
 
     turniPanelServer(
         "turni_panel",
-        reactive(input$dipendente),
+        selected_user_id,
         reactive(input$anno),
         reactive(input$mese),
-        timbrature_poll,
-        pianificazione_poll,
-        pause_poll,
-        permessi_poll,
-        causali_poll
+        timbrature_source$data,
+        pianificazione_source$data,
+        pause_source$data,
+        permessi_source$data,
+        causali_source$data
     )
 
     trasfertePanelServer(
         "trasferte_panel",
-        reactive(input$dipendente),
+        selected_user_id,
         reactive(input$anno),
         reactive(input$mese),
-        trasferte_poll,
-        percorsi_poll
+        trasferte_source$data,
+        percorsi_source$data,
+        refresh_trasferte = trasferte_source$refresh
     )
+
+    session$onSessionEnded(function() {
+        debug(log, "Sessione terminata")
+    })
 }

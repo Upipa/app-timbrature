@@ -1,44 +1,65 @@
-#' Table poll constructor
+#' Sorgente dati aggiornata periodicamente
 #'
-#' Piccola helper function per creare reactivePoll di tabelle del database
-#' @param src pool o connessione DBI alla tabella
-#' @param table_name nome della tabella di cui creare il poll
-#' @param intervalMillis numero approssimativo di millisecondi di attesa tra i refresh
-#' @param session sessione shiny di riferimento
-#' @param check_col nome nudo della colonna usata nella checkFunc. Default `last_modified_date_time`
-#' @param check_fn funzione di aggregazione applicata a `check_col` nella checkFunc. Default `max`
-#'
-#' @return un reactivePoll che verifica ogni `intervalMillis` se ci sono nuovi record nella tabella e in caso
-#'         aggiorna il reactive
-
+#' Condivide dati e controlli tra le sessioni quando viene creata in global.R.
+#' Conteggio e timestamp massimo rilevano inserimenti, aggiornamenti e
+#' cancellazioni. check_table permette alle pause di ereditare la versione
+#' dalla tabella timbrature.
 poll <- function(
   src,
   table_name,
   intervalMillis,
-  session,
-  check_col = last_modified_date_time,
-  check_fn = max
+  session = NULL,
+  check_table = table_name
 ) {
-  # check_col viene catturata come quosure qui in poll(), prima che checkFunc
-  # venga eseguita. Serve per iniettare il nome della colonna e la funzione
-  # direttamente nell'espressione tramite inject(), così dbplyr traduce
-  # correttamente in SQL (es. MAX("last_modified_date_time")) invece di
-  # passare il nome della variabile R letteralmente.
-  check_col_quo <- enquo(check_col)
+  read_data <- function() {
+    tbl(src, table_name) |>
+      collect() |>
+      mutate(across(where(is.POSIXct), ~ with_tz(., "Europe/Rome")))
+  }
 
-  reactivePoll(
-    intervalMillis,
-    session,
-    checkFunc = function() {
-      rlang::inject(
-        tbl(pool, table_name) |>
-          summarise(check = (!!check_fn)(!!check_col_quo)) |>
-          collect()
-      )
-    },
-    valueFunc = function() {
-      tbl(pool, table_name) |>
-        collect()
+  read_version <- function() {
+    tbl(src, check_table) |>
+      summarise(
+        n = n(),
+        version = max(last_modified_date_time, na.rm = TRUE)
+      ) |>
+      collect()
+  }
+
+  data_store <- shiny::reactiveVal(read_data())
+  version_store <- shiny::reactiveVal(read_version())
+
+  refresh <- function() {
+    new_data <- read_data()
+    new_version <- read_version()
+    data_store(new_data)
+    version_store(new_version)
+    invisible(new_data)
+  }
+
+  shiny::observe({
+    shiny::invalidateLater(intervalMillis, session)
+    new_version <- tryCatch(
+      read_version(),
+      error = function(e) {
+        log4r::error(
+          log,
+          stringr::str_glue(
+            "Errore controllo tabella {table_name}: {conditionMessage(e)}"
+          )
+        )
+        NULL
+      }
+    )
+    if (!is.null(new_version) && !identical(new_version, version_store())) {
+      refresh()
+      log4r::debug(log, stringr::str_glue("Aggiornata tabella {table_name}"))
     }
+  })
+
+  list(
+    data = shiny::reactive(data_store()),
+    version = shiny::reactive(version_store()),
+    refresh = refresh
   )
 }

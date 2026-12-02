@@ -3,19 +3,43 @@ library(lubridate)
 library(tidyr)
 library(purrr)
 library(log4r)
-
-# Source di tutte le funzioni dell'app (path risolto dalla project root)
-app_root <- rprojroot::find_root(rprojroot::has_file(".Rprofile"))
-for (f in list.files(
-  file.path(app_root, "R"),
-  full.names = TRUE,
-  pattern = "\\.R$"
-)) {
-  source(f)
-}
+library(stringr)
+library(gt)
+library(bslib)
 
 # Sopprime i warning di join durante i test
-log <- logger("ERROR")
+assign("log", logger("ERROR"), envir = .GlobalEnv)
+assign("planning_theme", bslib::bs_theme(), envir = .GlobalEnv)
+mese_choices <<- ordered(
+  c(
+    "gen",
+    "feb",
+    "mar",
+    "apr",
+    "mag",
+    "giu",
+    "lug",
+    "ago",
+    "set",
+    "ott",
+    "nov",
+    "dic"
+  ),
+  levels = c(
+    "gen",
+    "feb",
+    "mar",
+    "apr",
+    "mag",
+    "giu",
+    "lug",
+    "ago",
+    "set",
+    "ott",
+    "nov",
+    "dic"
+  )
+)
 
 # ── Utente di test ────────────────────────────────────────────────────────────
 
@@ -43,8 +67,14 @@ make_timbrature <- function(
   tibble(
     id = id,
     user_id = test_user_id,
-    clock_in_event_date_time = ymd_hms(paste(date, in_time)),
-    clock_out_event_date_time = ymd_hms(paste(date, out_time))
+    clock_in_event_date_time = ymd_hms(
+      paste(date, in_time),
+      tz = "Europe/Rome"
+    ),
+    clock_out_event_date_time = ymd_hms(
+      paste(date, out_time),
+      tz = "Europe/Rome"
+    )
   )
 }
 
@@ -56,8 +86,11 @@ make_pause <- function(
 ) {
   tibble(
     id = timbratura_id,
-    breaks_start_date_time = ymd_hms(paste(date, start_time)),
-    breaks_end_date_time = ymd_hms(paste(date, end_time))
+    breaks_start_date_time = ymd_hms(
+      paste(date, start_time),
+      tz = "Europe/Rome"
+    ),
+    breaks_end_date_time = ymd_hms(paste(date, end_time), tz = "Europe/Rome")
   )
 }
 
@@ -68,8 +101,8 @@ make_pianificazione <- function(
 ) {
   tibble(
     user_id = test_user_id,
-    start_date_time = ymd_hms(paste(date, start_time)),
-    end_date_time = ymd_hms(paste(date, end_time)),
+    start_date_time = ymd_hms(paste(date, start_time), tz = "Europe/Rome"),
+    end_date_time = ymd_hms(paste(date, end_time), tz = "Europe/Rome"),
     activities_start_date_time = as.POSIXct(NA),
     activities_end_date_time = as.POSIXct(NA)
   )
@@ -83,8 +116,8 @@ make_permessi <- function(
 ) {
   tibble(
     user_id = test_user_id,
-    start_date_time = ymd_hms(paste(date, start_time)),
-    end_date_time = ymd_hms(paste(date, end_time)),
+    start_date_time = ymd_hms(paste(date, start_time), tz = "Europe/Rome"),
+    end_date_time = ymd_hms(paste(date, end_time), tz = "Europe/Rome"),
     time_off_reason_id = reason_id
   )
 }

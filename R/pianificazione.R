@@ -2,7 +2,7 @@
 #'
 #' @param .anno anno numerico di cui estrarre la pianificazione
 #' @param .mese label abbreviato del mese di cui estrarre la pianificazione
-#' @param .display_name nome del dipendente di cui estrarre la pianificazione
+#' @param .user_id identificativo univoco del dipendente
 #' @param pianificazione_tbl tibble della tabella pianificazione
 #' @param permessi_tbl tibble della tabella permessi
 #' @param causali_tbl tibble della tabella causali
@@ -12,21 +12,32 @@
 pianificazione <- function(
   .anno,
   .mese,
-  .display_name,
+  .user_id,
   pianificazione_tbl,
   permessi_tbl,
   causali_tbl
 ) {
-  mese_numerico <- which(mese_choices == .mese)
-  giorni_nel_mese <- 1:days_in_month(ymd(str_glue("{.anno} {mese_numerico} 1")))
+  if (
+    length(.anno) != 1 || is.na(.anno) || length(.mese) != 1 || is.na(.mese)
+  ) {
+    stop("Anno e mese devono essere valorizzati.", call. = FALSE)
+  }
+  mese_num <- mese_numerico(.mese)
+  if (length(mese_num) != 1) {
+    stop("Mese non valido.", call. = FALSE)
+  }
+  giorni_nel_mese <- 1:days_in_month(ymd(str_glue("{.anno} {mese_num} 1")))
 
-  month_interval_start <- ymd(str_glue("{.anno} {mese_numerico} 1"))
+  month_interval_start <- force_tz(
+    ymd(str_glue("{.anno} {mese_num} 1")),
+    "Europe/Rome"
+  )
   month_interval_end <- month_interval_start + months(1) - seconds(1)
 
   month_interval <- month_interval_start %--% month_interval_end
 
   giorni <- tibble(
-    giorno = ymd(str_glue("{.anno} {mese_numerico} {giorni_nel_mese}"))
+    giorno = ymd(str_glue("{.anno} {mese_num} {giorni_nel_mese}"))
   ) |>
     mutate(
       intervalli_temporali = int_diff(force_tz(
@@ -36,10 +47,10 @@ pianificazione <- function(
     )
 
   pianificato <- pianificazione_tbl |>
-    filter_user(.display_name) |>
+    filter_user(.user_id) |>
     filter(
       year(start_date_time) == .anno,
-      month(start_date_time) == mese_numerico
+      month(start_date_time) == mese_num
     ) |>
     daily_summarise(
       start_date_time,
@@ -56,12 +67,8 @@ pianificazione <- function(
     )
 
   permessi <- permessi_tbl |>
-    filter_user(.display_name) |>
-    mutate(
-      across(start_date_time:end_date_time, ~ with_tz(., "Europe/Rome")),
-      intervallo_permesso = start_date_time %--% end_date_time
-    ) |>
-    filter(int_overlaps(intervallo_permesso, month_interval)) |>
+    filter_user(.user_id) |>
+    filter(int_overlaps(start_date_time %--% end_date_time, month_interval)) |>
     split_permessi() |>
     left_join(causali_tbl, join_by(time_off_reason_id == id))
 
@@ -77,7 +84,12 @@ pianificazione <- function(
         durata = durata / 3600
       ) |>
       mutate(giorno = date(int_start(intervalli_temporali))) |>
-      pivot_wider(id_cols = giorno, names_from = causale, values_from = durata)
+      pivot_wider(
+        id_cols = giorno,
+        names_from = causale,
+        values_from = durata,
+        values_fn = sum
+      )
   } else {
     permessi <- tibble(giorno = ymd())
   }
@@ -100,24 +112,22 @@ pianificazione <- function(
     ) |>
     pivot_wider(id_cols = causale, values_from = durata, names_from = giorno)
 
-  theme <- bs_theme()
-
   pianificato_tab |>
     gt(rowname_col = "causale") |>
     fmt_duration(input_units = "hours") |>
     sub_missing(missing_text = "") |>
     tab_style_body(
       list(
-        cell_fill(bs_get_variables(theme, "primary")),
-        cell_text(bs_get_contrast(theme, "primary"))
+        cell_fill(bs_get_variables(planning_theme, "primary")),
+        cell_text(bs_get_contrast(planning_theme, "primary"))
       ),
       rows = 1,
       fn = \(x) !is.na(x)
     ) |>
     tab_style_body(
       list(
-        cell_fill(bs_get_variables(theme, "secondary")),
-        cell_text(bs_get_contrast(theme, "secondary"))
+        cell_fill(bs_get_variables(planning_theme, "secondary")),
+        cell_text(bs_get_contrast(planning_theme, "secondary"))
       ),
       rows = causale != "Pianificato",
       fn = \(x) !is.na(x)

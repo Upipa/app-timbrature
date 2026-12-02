@@ -1,3 +1,6 @@
+library(pool)
+library(odbc)
+
 #' CPool al database delle timbrature
 #'
 #' Wrapper attorno a dbPool con campi impostati di default per connettersi al database delle timbrature.

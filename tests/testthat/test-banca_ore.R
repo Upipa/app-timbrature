@@ -19,8 +19,8 @@ test_that("lavorato uguale a pianificato non modifica la banca_ore_iniziale", {
 
   result <- banca_ore(
     test_user,
-    make_timbrature(in_time = "08:00:00", out_time = "16:00:00"),  # 8 ore
-    make_pianificazione(start_time = "08:00:00", end_time = "16:00:00"),  # 8 ore
+    make_timbrature(in_time = "08:00:00", out_time = "16:00:00"), # 8 ore
+    make_pianificazione(start_time = "08:00:00", end_time = "16:00:00"), # 8 ore
     empty_pause(),
     empty_permessi(),
     empty_causali(),
@@ -35,15 +35,15 @@ test_that("ore lavorate in eccesso rispetto al pianificato incrementano la banca
 
   result <- banca_ore(
     test_user,
-    make_timbrature(in_time = "08:00:00", out_time = "17:00:00"),  # 9 ore
-    make_pianificazione(start_time = "08:00:00", end_time = "16:00:00"),  # 8 ore
+    make_timbrature(in_time = "08:00:00", out_time = "17:00:00"), # 9 ore
+    make_pianificazione(start_time = "08:00:00", end_time = "16:00:00"), # 8 ore
     empty_pause(),
     empty_permessi(),
     empty_causali(),
     empty_trasferte()
   )
 
-  expect_equal(result, 1 * 3600)  # +1 ora
+  expect_equal(result, 1 * 3600) # +1 ora
 })
 
 test_that("ore lavorate inferiori al pianificato decrementano la banca_ore", {
@@ -51,15 +51,15 @@ test_that("ore lavorate inferiori al pianificato decrementano la banca_ore", {
 
   result <- banca_ore(
     test_user,
-    make_timbrature(in_time = "08:00:00", out_time = "15:00:00"),  # 7 ore
-    make_pianificazione(start_time = "08:00:00", end_time = "16:00:00"),  # 8 ore
+    make_timbrature(in_time = "08:00:00", out_time = "15:00:00"), # 7 ore
+    make_pianificazione(start_time = "08:00:00", end_time = "16:00:00"), # 8 ore
     empty_pause(),
     empty_permessi(),
     empty_causali(),
     empty_trasferte()
   )
 
-  expect_equal(result, -1 * 3600)  # -1 ora
+  expect_equal(result, -1 * 3600) # -1 ora
 })
 
 test_that("la pausa viene sottratta dall'orario lavorato", {
@@ -172,8 +172,16 @@ test_that("i dati ante-2026 vengono ignorati", {
 
   result <- banca_ore(
     test_user,
-    make_timbrature(date = "2025-06-01", in_time = "08:00:00", out_time = "16:00:00"),
-    make_pianificazione(date = "2025-06-01", start_time = "08:00:00", end_time = "16:00:00"),
+    make_timbrature(
+      date = "2025-06-01",
+      in_time = "08:00:00",
+      out_time = "16:00:00"
+    ),
+    make_pianificazione(
+      date = "2025-06-01",
+      start_time = "08:00:00",
+      end_time = "16:00:00"
+    ),
     empty_pause(),
     empty_permessi(),
     empty_causali(),

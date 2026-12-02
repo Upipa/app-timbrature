@@ -1,8 +1,8 @@
 #' Calcola la Banca ore
 #'
-#' Funzione che dato il nome cognome di un dipendente calcola la sua banca ore.
+#' Funzione che dato l'identificativo di un dipendente calcola la sua banca ore.
 #'
-#' @param .display_name nome cognome del dipendente
+#' @param .user_id identificativo univoco del dipendente
 #' @param timbrature_tbl tibble della tabella timbrature
 #' @param pianificazione_tbl tibble della tabella pianificazione
 #' @param pause_tbl tibble della tabella pause
@@ -13,7 +13,7 @@
 #' @return numerico con numero di secondi nella banca ore
 
 banca_ore <- function(
-  .display_name,
+  .user_id,
   timbrature_tbl,
   pianificazione_tbl,
   pause_tbl,
@@ -23,19 +23,19 @@ banca_ore <- function(
 ) {
   anno_inizio_banca_ore <- 2026
 
-  timbrato <- timbrature_tbl |>
+  timbrature_utente <- timbrature_tbl |>
     filter(year(clock_in_event_date_time) >= anno_inizio_banca_ore) |>
-    filter_user(.display_name) |>
+    filter_user(.user_id)
+
+  timbrato <- timbrature_utente |>
     daily_summarise(
       clock_in_event_date_time,
       timbrato,
       as.duration(clock_out_event_date_time - clock_in_event_date_time)
     )
 
-  durata_pause <- timbrature_tbl |>
-    filter(year(clock_in_event_date_time) >= anno_inizio_banca_ore) |>
-    filter_user(.display_name) |>
-    left_join_check(pause_tbl, join_by(id)) |>
+  durata_pause <- timbrature_utente |>
+    left_join(pause_tbl, join_by(id), relationship = "many-to-many") |>
     daily_summarise(
       clock_in_event_date_time,
       durata_pause,
@@ -44,7 +44,7 @@ banca_ore <- function(
 
   pianificato <- pianificazione_tbl |>
     filter(year(end_date_time) >= anno_inizio_banca_ore) |>
-    filter_user(.display_name) |>
+    filter_user(.user_id) |>
     daily_summarise(
       start_date_time,
       pianificato,
@@ -57,12 +57,13 @@ banca_ore <- function(
 
   permessi <- permessi_tbl |>
     filter(year(end_date_time) >= anno_inizio_banca_ore) |>
-    filter_user(.display_name) |>
+    filter_user(.user_id) |>
     split_permessi() |>
-    left_join_check(
+    left_join(
       causali_tbl,
       join_by(time_off_reason_id == id),
-      suffix = c("", ".y")
+      suffix = c("", ".y"),
+      relationship = "many-to-one"
     ) |>
     filter(is_active, riduce_pianificazione) |>
     select(-display_name) |>
@@ -75,7 +76,7 @@ banca_ore <- function(
 
   trasferte <- trasferte_tbl |>
     filter(year(data) >= anno_inizio_banca_ore) |>
-    filter_user(.display_name) |>
+    filter_user(.user_id) |>
     daily_summarise(
       data,
       trasferte,
@@ -83,10 +84,10 @@ banca_ore <- function(
     )
 
   banca_ore_accumulata <- timbrato |>
-    full_join_check(durata_pause, join_by(giorno)) |>
-    full_join_check(pianificato, join_by(giorno)) |>
-    full_join_check(permessi, join_by(giorno)) |>
-    full_join_check(trasferte, join_by(giorno)) |>
+    full_join(durata_pause, join_by(giorno), relationship = "one-to-one") |>
+    full_join(pianificato, join_by(giorno), relationship = "one-to-one") |>
+    full_join(permessi, join_by(giorno), relationship = "one-to-one") |>
+    full_join(trasferte, join_by(giorno), relationship = "one-to-one") |>
     mutate(
       across(-giorno, ~ coalesce(., 0)),
       lavorato = timbrato - durata_pause + trasferte,
@@ -97,7 +98,7 @@ banca_ore <- function(
     pull(banca_ore)
 
   banca_ore_base <- utenti |>
-    filter(display_name == .display_name) |>
+    filter(user_id == .user_id) |>
     pull(banca_ore_iniziale_2026)
 
   banca_ore_base * 3600 + banca_ore_accumulata

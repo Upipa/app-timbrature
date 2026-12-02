@@ -1,4 +1,4 @@
-#' Pannello dei turni
+#' Pannello delle trasferte
 #'
 #' Pannello per la visualizzazione delle trasferte del mese e dei percorsi
 #' @param id id character del pannello. Serve solo come riferimento per la parte server del modulo
@@ -43,12 +43,13 @@ trasfertePanelUI <- function(id) {
 #'
 #' Si occupa della logica server di filtraggio dei dati in base ai filtri selezionati dalla sidebar
 #'
-#' @param id id character del pannello turni da gestire
-#' @param dipendente nome cognome del dipendente su cui filtrare la visuale
+#' @param id id character del pannello trasferte da gestire
+#' @param dipendente reactive con l'identificativo univoco del dipendente
 #' @param anno anno numerico su cui filtrare la visuale
 #' @param mese mese character abbreviato su cui filtrare i dati
-#' @param trasferte_poll reactivePoll della tabella trasferte
-#' @param percorsi_poll reactivePoll della tabella percorsi
+#' @param trasferte_poll reactive con i dati della tabella trasferte
+#' @param percorsi_poll reactive con i dati della tabella percorsi
+#' @param refresh_trasferte funzione per rileggere subito le trasferte dopo un inserimento
 
 trasfertePanelServer <- function(
   id,
@@ -56,13 +57,12 @@ trasfertePanelServer <- function(
   anno,
   mese,
   trasferte_poll,
-  percorsi_poll
+  percorsi_poll,
+  refresh_trasferte
 ) {
   moduleServer(id, function(input, output, session) {
     ns <- session$ns
-
-    # trigger per aggiornamento immediato dopo inserimento
-    trasferte_trigger <- reactiveVal(0)
+    insert_enabled <- reactiveVal(FALSE)
 
     id_percorso <- reactive({
       input$aggiungi_trasferta_click |>
@@ -71,7 +71,8 @@ trasfertePanelServer <- function(
     })
 
     observe({
-      req(mese(), anno())
+      req(mese(), anno(), id_percorso())
+      insert_enabled(TRUE)
       min_date <- make_date(
         year = anno(),
         month = mese_numerico(mese()),
@@ -97,7 +98,7 @@ trasfertePanelServer <- function(
             ns("giorno_trasferta"),
             label = label_giorno,
             choices = choices_giorni,
-            selected = format(min_date, "%d")
+            selected = as.character(min_date)
           ),
           selectInput(
             ns("moltiplicatore_t"),
@@ -140,26 +141,43 @@ trasfertePanelServer <- function(
       bindEvent(input$aggiungi_trasferta_click)
 
     observe({
-      user_id <- utenti |>
-        filter(display_name == !!dipendente()) |>
-        pull(user_id)
+      req(insert_enabled(), dipendente(), input$giorno_trasferta)
+      insert_enabled(FALSE)
 
-      trasferta_da_aggiungere <- percorsi_poll() |>
-        filter(id == !!id_percorso()) |>
-        select(-id) |>
+      percorso <- percorsi_poll() |>
+        filter(id == !!id_percorso())
+      if (nrow(percorso) != 1) {
+        showNotification("Percorso non valido.", type = "error")
+        return()
+      }
+
+      giorno <- as.Date(input$giorno_trasferta)
+      moltiplicatore_t <- as.numeric(input$moltiplicatore_t)
+      moltiplicatore_km <- as.numeric(input$moltiplicatore_km)
+      if (
+        is.na(giorno) ||
+          !moltiplicatore_t %in% 0:2 ||
+          !moltiplicatore_km %in% 0:2
+      ) {
+        showNotification("Dati della trasferta non validi.", type = "error")
+        return()
+      }
+
+      trasferta_da_aggiungere <- percorso |>
+        select(-id, -last_modified_date_time) |>
         mutate(
-          data = input$giorno_trasferta,
-          user_id = user_id,
-          moltiplicatore_t = input$moltiplicatore_t,
-          moltiplicatore_km = input$moltiplicatore_km,
+          data = giorno,
+          user_id = dipendente(),
+          moltiplicatore_t = moltiplicatore_t,
+          moltiplicatore_km = moltiplicatore_km,
           note = input$note_trasferta
         )
 
       tryCatch(
         {
           dbAppendTable(pool, "trasferte", trasferta_da_aggiungere)
+          refresh_trasferte()
           info(log, "Nuova trasferta inserita")
-          trasferte_trigger(trasferte_trigger() + 1)
           removeModal()
         },
         error = function(e) {
@@ -196,7 +214,7 @@ trasfertePanelServer <- function(
         pull(distanza)
 
       vec_fmt_currency(
-        distanza * 0.5 * as.numeric(input$moltiplicatore_km),
+        distanza * rimborso_km * as.numeric(input$moltiplicatore_km),
         locale = "it",
         output = "plain"
       )
@@ -213,7 +231,7 @@ trasfertePanelServer <- function(
             )
           ) |>
           gt() |>
-          cols_hide(id) |>
+          cols_hide(c(id, last_modified_date_time)) |>
           cols_move(ente_di_partenza, localita_di_partenza) |>
           cols_move(ente_di_arrivo, localita_di_arrivo) |>
           cols_label(
@@ -245,33 +263,16 @@ trasfertePanelServer <- function(
       }
     )
 
-    trasferte_src <- reactiveVal()
-
-    observe({
-      trasferte_poll() |>
-        trasferte_src()
-    })
-
-    observe({
-      tbl(pool, "trasferte") |>
-        collect() |>
-        trasferte_src()
-    }) |>
-      bindEvent(trasferte_trigger())
-
-    # render della tabella mese: dipende dal trigger (immediato) e dal poll (sincronizzazione esterna)
     output$trasferte_mese <- render_gt({
-      # dipendenza per aggiornamento immediato
-
-      # preferisco leggere nuovamente dal DB qui (o usare il valore del poll se lo preferisci)
-      trasferte_tbl <- trasferte_src() |>
+      req(dipendente(), anno(), mese())
+      trasferte_tbl <- trasferte_poll() |>
         filter_user(dipendente()) |>
         filter(
           year(data) == !!anno(),
           month(data) == !!mese_numerico(mese())
         ) |>
         mutate(
-          rimborso = 0.5 * distanza * moltiplicatore_km,
+          rimborso = rimborso_km * distanza * moltiplicatore_km,
           tempo_lavoro = tempo * moltiplicatore_t
         ) |>
         mutate(
@@ -287,6 +288,7 @@ trasfertePanelServer <- function(
         cols_hide(c(
           id,
           user_id,
+          last_modified_date_time,
           moltiplicatore_t,
           moltiplicatore_km,
           distanza,

@@ -190,3 +190,44 @@ test_that("i dati ante-2026 vengono ignorati", {
 
   expect_equal(result, 0)
 })
+
+test_that("una timbratura chiusa di oggi viene inclusa", {
+  utenti <<- make_utenti(banca_ore_iniziale = 0)
+
+  result <- banca_ore(
+    test_user_id,
+    make_timbrature(
+      date = as.character(today("Europe/Rome")),
+      in_time = "08:00:00",
+      out_time = "09:00:00"
+    ),
+    empty_pianificazione(),
+    empty_pause(),
+    empty_permessi(),
+    empty_causali(),
+    empty_trasferte()
+  )
+
+  expect_equal(result, 3600)
+})
+
+test_that("una timbratura aperta di oggi viene esclusa", {
+  utenti <<- make_utenti(banca_ore_iniziale = 0)
+
+  timbratura_aperta <- make_timbrature(
+    date = as.character(today("Europe/Rome"))
+  ) |>
+    mutate(clock_out_event_date_time = as.POSIXct(NA))
+
+  result <- banca_ore(
+    test_user_id,
+    timbratura_aperta,
+    empty_pianificazione(),
+    empty_pause(),
+    empty_permessi(),
+    empty_causali(),
+    empty_trasferte()
+  )
+
+  expect_equal(result, 0)
+})

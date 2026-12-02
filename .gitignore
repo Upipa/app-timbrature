@@ -5,7 +5,6 @@
 .Rprofile
 App timbrature.Rproj
 deploy.R
-renv
 rsconnect
 percorsi.xlsx
 .vscode
